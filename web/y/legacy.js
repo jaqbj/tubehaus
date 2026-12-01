@@ -60,7 +60,10 @@
   var ratios = [];
   function aspects(css) {
     return css.replace(/([^{}@;]+)\{([^{}]*aspect-ratio:\s*([\d.]+)\s*(?:\/\s*([\d.]+))?[^{}]*)\}/g, function (all, sel, body, w, h) {
-      ratios.push([sel.trim(), (+h || 1) / +w]);
+      // a rule that gives the height and not the width (a Short: height: 100%; aspect-ratio: 9/16) wants the width
+      // from the height; any other, the height from the width
+      var byHeight = /(^|[;\s])height\s*:/.test(body) && !/(^|[;\s])width\s*:/.test(body);
+      ratios.push([sel.trim(), (+h || 1) / +w, byHeight]);
       return all;
     });
   }
@@ -356,9 +359,14 @@
       for (var i = 0; i < els.length; i++) {
         var el = els[i], cs = getComputedStyle(el);
         if (cs.aspectRatio) continue;
-        var w = el.getBoundingClientRect().width;
+        var box = el.getBoundingClientRect();
+        if (r[2]) {
+          // the width from the height (max-width still caps it); only widths set here (data-arw) are set again
+          if (box.height > 0 && (!el.style.width || el.dataset.arw)) { el.style.width = Math.round(box.height / r[1]) + "px"; el.dataset.arw = "1"; }
+          continue;
+        }
         // only heights set here (data-arh) are set again: one the page set itself is left alone
-        if (w > 0 && (!el.style.height || el.dataset.arh)) { el.style.height = Math.round(w * r[1]) + "px"; el.dataset.arh = "1"; }
+        if (box.width > 0 && (!el.style.height || el.dataset.arh)) { el.style.height = Math.round(box.width * r[1]) + "px"; el.dataset.arh = "1"; }
       }
     });
   }
