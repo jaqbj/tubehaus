@@ -3,10 +3,15 @@
 #   rsync -a --delete web/ alaski:/opt/tubehaus/web/
 # (point TUBEHAUS_WEB_DIR elsewhere if you keep it somewhere else; remove that volume line to use the image's app).
 #
+# Plain HTTP only, no certificates: open http://<node>:8080. The "web" service is not an extra proxy in front:
+# the TubeHaus server answers only its API, and this one serves the app itself (web/: the pages and /y/*),
+# hands the rest to the server and asks it who may come in. Behind your own Caddy later, copy the routes of
+# deploy/Caddyfile.docker into it (root = this web/ folder, reverse_proxy to tubehaus:3010) and drop this service.
+#
 # Differences from docker-compose.yml, because Swarm has no equivalent:
 #  - no bgutil (Swarm has no network_mode: service:...). It only gives yt-dlp PO tokens for live streams;
 #    videos are unaffected.
-#  - restart/depends_on become deploy.restart_policy (Swarm starts services in any order; Caddy retries).
+#  - restart/depends_on become deploy.restart_policy (Swarm starts services in any order; web retries).
 #
 # Environment variables (Portainer: "Environment variables" below the editor), all optional:
 #   TUBEHAUS_HTTP_PORT  host port the app is published on            (default 8080)
@@ -15,8 +20,8 @@
 #   TUBEHAUS_WEB_DIR    the web/ folder on the node                    (default /opt/tubehaus/web)
 
 services:
-  caddy:
-    image: ghcr.io/biolend83/tubehaus-web:latest
+  web:
+    image: ghcr.io/biolend83/tubehaus-web:latest   # Caddy with the routes of deploy/Caddyfile.docker
     environment:
       TUBEHAUS_SITE: ":80"                 # plain HTTP inside; the host port is below
       TUBEHAUS_AUTH: auto
@@ -29,7 +34,6 @@ services:
         mode: host
     volumes:
       - ${TUBEHAUS_WEB_DIR:-/opt/tubehaus/web}:/srv/web:ro
-      - caddy-data:/data
     deploy:
       replicas: 1
       placement:
@@ -67,6 +71,5 @@ services:
         delay: 5s
 
 volumes:
-  caddy-data:
   tubehaus-data:
   warp-data:
