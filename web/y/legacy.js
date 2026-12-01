@@ -4,6 +4,9 @@
 // aspect-ratio becomes a height from the element's width. Newer browsers never load this file.
 // Older still (Chromium 68-83: LG webOS 5 and 6), two more: :focus-visible (Chromium 86; a rule that names it is
 // dropped whole, and the TV's focus ring with it) becomes :focus, and flex gap (Chromium 84) becomes margins (below).
+// And on webOS 5 (Chromium 68): env() (Chromium 69) becomes its fallback (TVs have no notch: the masthead's height
+// --mast is built from it, and without it the masthead shrinks and the side menu falls down the page), and min(),
+// max() and clamp() (Chromium 79) become the size they work out to on this screen (below).
 (function () {
   var links = [].slice.call(document.querySelectorAll('link[rel="stylesheet"][href*="/y/"]'));
   var sources = [], style = document.createElement("style"), probe = document.createElement("canvas").getContext("2d");
@@ -125,9 +128,67 @@
     for (var n = 0; n < old.length; n++) if (!now.has(old[n])) { old[n].removeAttribute("data-fg"); gapSeen.delete(old[n]); }
   }
 
+  // ---- min(), max(), clamp(). Each argument is worked out in px where it can be (px, vw, vh, vmin, vmax, rem and
+  // calc() of them, with the page's own variables); a % or a font-relative size can't be known here. Then min()
+  // keeps the smallest known one (on a TV the % one is the larger), max() keeps the unknown one if there is one
+  // (likewise), clamp() its preferred value when that can't be known. Worked out again on a resize.
+  var noEnv = !(window.CSS && CSS.supports("top", "env(safe-area-inset-top, 0px)"));
+  var noMath = !(window.CSS && CSS.supports("width", "min(1px, 2px)"));
+  function envOut(css) {
+    return css.replace(/env\(\s*[\w-]+\s*(?:,\s*([^()]*?))?\s*\)/g, function (_, fb) { return fb || "0px"; });
+  }
+  function px(expr, root) {
+    var unit = { px: 1, vw: innerWidth / 100, vh: innerHeight / 100, vmin: Math.min(innerWidth, innerHeight) / 100,
+      vmax: Math.max(innerWidth, innerHeight) / 100, rem: parseFloat(root.fontSize) || 16, "": 1 };
+    var t = envOut(value(expr, root)).replace(/calc\(/g, "(").match(/\d*\.?\d+(?:e[+-]?\d+)?[a-z%]*|[-+*\/()]|\S+/gi) || [], i = 0;
+    function factor() {
+      var k = t[i++];
+      if (k === "(") { var v = sum(); if (t[i++] !== ")") throw 0; return v; }
+      if (k === "-") return -factor();
+      var m = /^(\d*\.?\d+(?:e[+-]?\d+)?)([a-z%]*)$/i.exec(k || "");
+      if (!m || !(m[2].toLowerCase() in unit)) throw 0;
+      return +m[1] * unit[m[2].toLowerCase()];
+    }
+    function product() { var v = factor(); while (t[i] === "*" || t[i] === "/") v = t[i++] === "*" ? v * factor() : v / factor(); return v; }
+    function sum() { var v = product(); while (t[i] === "+" || t[i] === "-") v = t[i++] === "+" ? v + product() : v - product(); return v; }
+    try { var v = sum(); return i === t.length && isFinite(v) ? v : NaN; } catch (e) { return NaN; }
+  }
+  function topLevel(s) {   // "a, calc(b, c), d" -> its three arguments
+    var out = [], depth = 0, from = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (c === "(") depth++; else if (c === ")") depth--;
+      else if (c === "," && !depth) { out.push(s.slice(from, i).trim()); from = i + 1; }
+    }
+    out.push(s.slice(from).trim());
+    return out;
+  }
+  function pick(fn, args, root) {
+    var vals = args.map(function (a) { return px(a, root); });
+    var known = vals.filter(function (v) { return v === v; });
+    var r = function (v) { return Math.round(v * 100) / 100 + "px"; };
+    if (fn === "clamp") return known.length === 3 ? r(Math.max(vals[0], Math.min(vals[1], vals[2]))) : args[1];
+    if (!known.length) return args[0];
+    if (fn === "min") return r(Math.min.apply(null, known));
+    for (var i = 0; i < args.length; i++) if (vals[i] !== vals[i]) return args[i];
+    return r(Math.max.apply(null, known));
+  }
+  function cssMath(css, root) {
+    var re = /(^|[^\w-])(min|max|clamp)\(/g, out = "", last = 0, m;
+    while ((m = re.exec(css))) {
+      var open = re.lastIndex - 1, depth = 0, i = open;
+      for (; i < css.length; i++) { var c = css.charAt(i); if (c === "(") depth++; else if (c === ")" && --depth === 0) break; }
+      if (i >= css.length) break;
+      var args = topLevel(css.slice(open + 1, i)).map(function (a) { return cssMath(a, root); });
+      out += css.slice(last, m.index + m[1].length) + pick(m[2], args, root);
+      last = re.lastIndex = i + 1;
+    }
+    return out + css.slice(last);
+  }
+
   function build() {
     var root = getComputedStyle(document.documentElement);
-    style.textContent = sources.map(function (s) { return mix(s, root); }).join("\n");
+    style.textContent = sources.map(function (s) { s = mix(s, root); return noMath ? cssMath(s, root) : s; }).join("\n");
   }
   function sized() {
     ratios.forEach(function (r) {
@@ -145,6 +206,7 @@
   Promise.all(links.map(function (l) { return fetch(l.href).then(function (r) { return r.text(); }); })).then(function (texts) {
     sources = texts.map(function (t) {
       if (noFocusVisible) t = t.replace(/:focus-visible/g, ":focus");
+      if (noEnv) t = envOut(t);
       t = selectors(t.replace(/(\d)dvh/g, "$1vh")); aspects(t); return t;
     });
     build();
@@ -156,6 +218,7 @@
     function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; sized(); gapped(); }); } }
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     addEventListener("resize", later);
+    if (noMath) addEventListener("resize", build);
     sized();
     gapped();
   }).catch(function () {});
