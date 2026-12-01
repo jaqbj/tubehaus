@@ -15,7 +15,9 @@ export function isTV() {
   return /Android/i.test(UA) && !/Mobile/i.test(UA) && matchMedia("(pointer: none)").matches && screen.width >= 960;
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([type=hidden]), select, [data-tvfocus]';
+// .mi[data-a]: the items of the menus (account, player settings and quality, send to): plain divs, reached and
+// pressed here like buttons (focusEl gives them a tabindex, OK clicks them)
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([type=hidden]), select, [data-tvfocus], .mi[data-a]';
 function visible(el) {
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4) return false;
@@ -73,6 +75,7 @@ function move(dir) {
   return true;
 }
 function focusEl(el) {
+  if (!el.hasAttribute("tabindex") && !el.matches("a[href], button, input, select")) el.setAttribute("tabindex", "-1");   // a div takes focus only with one
   el.focus({ preventScroll: true });
   const r = el.getBoundingClientRect();
   // scroll it to about the middle (so the header does not cover it)
@@ -218,7 +221,7 @@ export function initTV() {
       if (!move(arrows[k]) && k === "ArrowUp") { scrollTo({ top: 0, behavior: "smooth" }); }
       return;
     }
-    if (k === "Enter" && document.activeElement?.matches?.("[data-tvfocus]")) { e.preventDefault(); document.activeElement.click(); }
+    if (k === "Enter" && document.activeElement?.matches?.("[data-tvfocus], .mi[data-a]")) { e.preventDefault(); document.activeElement.click(); }
   }, true);
 
   // first focus after a page change: watch page = the player, elsewhere = the first video
