@@ -140,7 +140,8 @@
       if (sent++ > 40) return;
       try { o.ua = navigator.userAgent.slice(0, 160); o.ms = Date.now() - t0; o.path = location.pathname;
         var q = Object.keys(o).map(function (k) { return k + "=" + encodeURIComponent(String(o[k]).slice(0, 200)); }).join("&");
-        fetch("/api/p/plog?" + q, { credentials: "same-origin", keepalive: true }).catch(function () { }); } catch (e) { }
+        if (window.fetch) fetch("/api/p/plog?" + q, { credentials: "same-origin", keepalive: true }).catch(function () { });
+        else new Image().src = "/api/p/plog?" + q;   /* no fetch before the polyfills (Chromium 38) */ } catch (e) { }
     }
     window.__beacon = beacon;
     var isTvUa = /TubeHausTV|HomeTubeTV|Android TV|GoogleTV|Google TV|AFT[A-Z]|BRAVIA|SMART-TV|SmartTV|HbbTV|Tizen|Web0S|webOS|TV Bro|Puffin.*TV|CrKey|AndroidTV|; wv\)/i.test(navigator.userAgent);
@@ -154,9 +155,11 @@
   })();
 </script>
 <!-- the interface language first, then the app (#106: no top-level await for older TV browsers) -->
-<!-- TV browsers before Chromium 80 (LG webOS 5 and 6) can't read the app's modules: they get the same app built
-     for them as one script (y/legacy/, made by scripts/legacy/build.mjs), and the module below stays quiet -->
-<script>try { new Function("a?.b ?? c"); } catch (e) { window.__legacy = true; var l = document.createElement("script"); l.src = "/y/legacy/index.js?v=__V__"; document.body.appendChild(l); }</script>
+<!-- TV browsers before Chromium 80 (LG webOS 4 to 6) can't read the app's modules: they get the same app built for
+     them as one script (y/legacy/, made by scripts/legacy/build.mjs), and the module below stays quiet. Chromium 38
+     (webOS 3: no arrow functions, let or classes) gets the ES5 build, index38.js (experimental); localStorage
+     "tubehaus.legacy" = "38" picks it on a newer browser too, to try it there -->
+<script>try { new Function("a?.b ?? c"); } catch (e) { window.__legacy = true; var old = false; try { new Function("(a) => { let [b] = [a]; class C {} }"); } catch (x) { old = true; } try { if (localStorage.getItem("tubehaus.legacy") === "38") old = true; } catch (x) { } window.__legacy38 = old; var l = document.createElement("script"); l.src = "/y/legacy/index" + (old ? "38" : "") + ".js?v=__V__"; document.body.appendChild(l); }</script>
 <script type="module">if (!window.__legacy) import("/y/i18n.js").then((m) => m.ready).then(() => import("/y/main.js?v=__V__"));</script>
 </body>
 </html>

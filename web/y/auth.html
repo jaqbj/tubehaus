@@ -68,9 +68,10 @@
   <div class="langsel"><select id="lang" aria-label="Language"></select></div>
   </section>
 </main>
-<!-- TV browsers before Chromium 80 (LG webOS 5 and 6) can't read the module below (it doesn't even start there):
-     they get it built for them as one script (y/legacy/auth.js, made by scripts/legacy/build.mjs) -->
-<script>try { new Function("a?.b ?? c"); } catch (e) { var l = document.createElement("script"); l.src = "/y/legacy/auth.js"; document.body.appendChild(l); }</script>
+<!-- TV browsers before Chromium 80 (LG webOS 4 to 6) can't read the module below (it doesn't even start there):
+     they get it built for them as one script (y/legacy/auth.js, made by scripts/legacy/build.mjs); Chromium 38
+     (webOS 3) the ES5 one, auth38.js (experimental), as on the app's page -->
+<script>try { new Function("a?.b ?? c"); } catch (e) { var old = false; try { new Function("(a) => { let [b] = [a]; class C {} }"); } catch (x) { old = true; } try { if (localStorage.getItem("tubehaus.legacy") === "38") old = true; } catch (x) { } var l = document.createElement("script"); l.src = "/y/legacy/auth" + (old ? "38" : "") + ".js"; document.body.appendChild(l); }</script>
 <script type="module">
   import { $t, $tMsg, LANG, LANGS, FIRST_VISIT, langLabel, ready } from "/y/i18n.js";   // absolute: this page is served at /signup and /login
   ready.then(() => {

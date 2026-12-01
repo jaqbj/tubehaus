@@ -9,6 +9,9 @@
 // max() and clamp() (Chromium 79) become the size they work out to on this screen (below).
 // And on webOS 4 (Chromium 53, no CSS grid at all): a grid becomes a wrapping flex box whose children get the grid's
 // column widths, places and gaps (below).
+// And on webOS 3 (Chromium 38, experimental: no CSS variables at all): each var() is written as its value, gap and
+// grid read the stylesheets' own text, calc() isn't nested, filter gets its -webkit- name and :not(a, b) is split
+// (below). localStorage "tubehaus.legacy" = "38" takes this way on a newer browser too, to try it there.
 (function () {
   var links = [].slice.call(document.querySelectorAll('link[rel="stylesheet"][href*="/y/"]'));
   var sources = [], style = document.createElement("style"), probe = document.createElement("canvas").getContext("2d");
@@ -109,8 +112,49 @@
         (ml ? "margin-left: auto; " : "") + (mt ? "margin-top: auto; " : "") + "}" + (media ? " }" : ""));
     }
   }
+  // without CSS variables: the same from the parsed stylesheets; the gaps become the children's own margins (a child
+  // that a "margin-left/top: auto" rule pushes keeps its auto margin)
+  var autoRules = [];
+  function collectParsed() {
+    parsed.forEach(function (r) {
+      var g = [], rg = "", cg = "", ml = false, mt = false;
+      r.d.forEach(function (d) {
+        var v = resolveVars(d[1], getVar);
+        if (d[0] === "gap") g = words(v);
+        else if (d[0] === "row-gap") rg = v;
+        else if (d[0] === "column-gap") cg = v;
+        else if (d[0] === "margin-left") ml = ml || v === "auto";
+        else if (d[0] === "margin-top") mt = mt || v === "auto";
+        else if (d[0] === "margin") {   // top, right, bottom, left as the shorthand gives them
+          var m = words(v), top = m[0], left = m.length === 4 ? m[3] : m.length > 1 ? m[1] : m[0];
+          ml = ml || left === "auto"; mt = mt || top === "auto";
+        }
+      });
+      rg = rg || g[0] || ""; cg = cg || g[1] || g[0] || "";
+      try { document.querySelector(r.sel); } catch (e) { return; }
+      if (rg || cg) gapRules.push({ sel: r.sel, r: gapValue(rg), c: gapValue(cg), media: r.media });
+      if (ml || mt) autoRules.push({ sel: r.sel, media: r.media, ml: ml, mt: mt });
+    });
+  }
+  function autoOf(k) {
+    var a = { ml: false, mt: false };
+    autoRules.forEach(function (r) { var on = false; try { on = (!r.media || matchMedia(r.media).matches) && k.matches(r.sel); } catch (e) { } if (on) { a.ml = a.ml || r.ml; a.mt = a.mt || r.mt; } });
+    return a;
+  }
+  function gapInline(el, mode, g) {
+    [].forEach.call(el.children, function (k) { if (k.dataset.fgm) { k.style.marginLeft = k.style.marginTop = k.style.marginRight = k.style.marginBottom = ""; delete k.dataset.fgm; } });
+    if (!mode) return;
+    [].filter.call(el.children, function (k) { return getComputedStyle(k).display !== "none"; }).forEach(function (k, i) {
+      var a = autoOf(k);
+      if (mode === "r" && i && !a.ml) k.style.marginLeft = g.c;
+      else if (mode === "c" && i && !a.mt) k.style.marginTop = g.r;
+      else if (mode === "w") { k.style.marginRight = g.c; k.style.marginBottom = g.r; }
+      k.dataset.fgm = "1";
+    });
+  }
   function gapSetup() {
     var autos = [];
+    if (noVars) { collectParsed(); gapAll = gapRules.map(function (g) { return g.sel; }).join(", "); return; }
     try { collect(style.sheet.cssRules, "", autos); } catch (e) { return; }
     if (!gapRules.length) return;
     gapAll = gapRules.map(function (g) { return g.sel; }).join(", ");
@@ -126,7 +170,7 @@
     for (var k = 0; k < gapRules.length; k++) on.push(!gapRules[k].media || matchMedia(gapRules[k].media).matches);
     var els = document.querySelectorAll(gapAll);
     for (var i = 0; i < els.length; i++) {
-      var el = els[i], key = page + "|" + (el.getAttribute("class") || "");
+      var el = els[i], key = page + "|" + (el.getAttribute("class") || "") + "|" + el.children.length;
       now.add(el);
       if (gapSeen.get(el) === key) continue;
       gapSeen.set(el, key);
@@ -134,12 +178,13 @@
       for (var j = gapRules.length - 1; j >= 0; j--) if (on[j] && el.matches(gapRules[j].sel)) { g = gapRules[j]; break; }
       var cs = getComputedStyle(el), mode = "";
       if (g && /flex/.test(cs.display) && !el.hasAttribute("data-lg")) mode = cs.flexWrap !== "nowrap" ? "w" : /column/.test(cs.flexDirection) ? "c" : "r";
+      if (noVars) { if (mode) el.setAttribute("data-fg", mode); else el.removeAttribute("data-fg"); gapInline(el, mode, g); continue; }
       if (mode) { el.setAttribute("data-fg", mode); el.style.setProperty("--fg-r", g.r); el.style.setProperty("--fg-c", g.c); }
       else if (el.hasAttribute("data-fg")) el.removeAttribute("data-fg");
     }
     // a box no rule matches any more (its class changed) loses its margins
     var old = document.querySelectorAll("[data-fg]");
-    for (var n = 0; n < old.length; n++) if (!now.has(old[n])) { old[n].removeAttribute("data-fg"); gapSeen.delete(old[n]); }
+    for (var n = 0; n < old.length; n++) if (!now.has(old[n])) { old[n].removeAttribute("data-fg"); gapSeen.delete(old[n]); if (noVars) gapInline(old[n], "", null); }
   }
 
   // ---- min(), max(), clamp(). Each argument is worked out in px where it can be (px, vw, vh, vmin, vmax, rem and
@@ -214,9 +259,43 @@
     return "* { --lg-d: initial; --lg-gtc: initial; --lg-gtr: initial; --lg-gaf: initial; --lg-gac: initial; --lg-gc: initial; --lg-pi: initial; --lg-gap: initial; --lg-row-gap: initial; --lg-column-gap: initial; }\n" + css;
   }
   var gridAll = "", gridSeen = new WeakMap(), gridStyle = null;
+  // without CSS variables: the rules that set display, a grid property or a gap (for the box) and grid-column (for
+  // its children), from the parsed stylesheets; an element's values are those of the rules it matches, the last one
+  // in the stylesheet winning (close enough: specificity is not weighed)
+  var BOXPROPS = { "display": "d", "grid-template-columns": "gtc", "grid-template-rows": "gtr", "grid-auto-flow": "gaf",
+    "grid-auto-columns": "gac", "place-items": "pi", "gap": "gap", "row-gap": "row-gap", "column-gap": "column-gap" };
+  var boxRules = [], colRules = [], mq = {};
+  function info(el, kid) {
+    var out = {}, i;
+    if (!noVars) {
+      var cs = getComputedStyle(el);
+      (kid ? ["gc"] : ["d", "gtc", "gtr", "gaf", "gac", "pi", "gap", "row-gap", "column-gap"]).forEach(function (n) { out[n] = cs.getPropertyValue("--lg-" + n).trim(); });
+      return out;
+    }
+    var list = kid ? colRules : boxRules;
+    for (i = 0; i < list.length; i++) {
+      var r = list[i], on = false;
+      if (r.media && !(r.media in mq)) mq[r.media] = matchMedia(r.media).matches;
+      try { on = (!r.media || mq[r.media]) && el.matches(r.sel); } catch (e) { }
+      if (on) for (var k in r.m) out[k] = r.m[k];
+    }
+    return out;
+  }
   function gridSetup() {
     var sels = [];
-    (function walk(rules) {
+    if (noVars) {
+      parsed.forEach(function (r) {
+        var box = {}, col = {}, nb = 0, nc = 0;
+        r.d.forEach(function (d) {
+          if (BOXPROPS[d[0]]) { box[BOXPROPS[d[0]]] = resolveVars(d[1], getVar); nb++; }
+          else if (d[0] === "grid-column") { col.gc = resolveVars(d[1], getVar); nc++; }
+        });
+        try { document.querySelector(r.sel); } catch (e) { return; }
+        if (nb) boxRules.push({ sel: r.sel, media: r.media, m: box });
+        if (nc) colRules.push({ sel: r.sel, media: r.media, m: col });
+        if (/grid/.test(box.d || "")) sels.push(r.sel);
+      });
+    } else (function walk(rules) {
       for (var i = 0; i < rules.length; i++) {
         var r = rules[i];
         if (r.cssRules && r.media) { walk(r.cssRules); continue; }
@@ -233,7 +312,6 @@
       "[data-lg=g] > *, [data-lg=c] > * { box-sizing: border-box; }";
     document.head.appendChild(gridStyle);
   }
-  function cssv(cs, name) { return cs.getPropertyValue("--lg-" + name).trim(); }
   function lenPx(v, el, root) { var n = px(v, root); return n === n ? n : parseFloat(v) || 0; }
   // grid-template-columns -> [{ px } | { fr } | { auto }]
   function tracks(t, width, gap, root) {
@@ -261,17 +339,18 @@
   function gridded() {
     if (!gridAll) return;
     var root = getComputedStyle(document.documentElement), page = document.documentElement.className + " " + innerWidth;
+    mq = {};
     var els = document.querySelectorAll(gridAll);
     for (var i = 0; i < els.length; i++) {
       var el = els[i], key = page + "|" + (el.getAttribute("class") || "") + "|" + el.children.length + "|" + el.clientWidth;
       if (gridSeen.get(el) === key) continue;
       gridSeen.set(el, key);
-      var cs = getComputedStyle(el), d = cssv(cs, "d");
+      var cs = getComputedStyle(el), f = info(el), d = f.d || "";
       if (!/grid/.test(d)) { if (el.hasAttribute("data-lg")) { el.removeAttribute("data-lg"); clearKids(el); } continue; }
-      var gtc = cssv(cs, "gtc"), gaf = cssv(cs, "gaf"), gac = cssv(cs, "gac");
-      var g = words(cssv(cs, "gap") || ""), rg = lenPx(cssv(cs, "row-gap") || g[0] || "0", el, root), cg = lenPx(cssv(cs, "column-gap") || g[1] || g[0] || "0", el, root);
-      if (/column/.test(gaf)) { sideways(el, gac, cg, rg, cssv(cs, "gtr"), root); continue; }
-      if (!gtc || gtc === "none") { el.setAttribute("data-lg", /center/.test(cssv(cs, "pi")) ? "p" : "g"); if (!/center/.test(cssv(cs, "pi"))) stack(el, rg); continue; }
+      var gtc = f.gtc || "", gaf = f.gaf || "", gac = f.gac || "";
+      var g = words(f.gap || ""), rg = lenPx(f["row-gap"] || g[0] || "0", el, root), cg = lenPx(f["column-gap"] || g[1] || g[0] || "0", el, root);
+      if (/column/.test(gaf)) { sideways(el, gac, cg, rg, f.gtr, root); continue; }
+      if (!gtc || gtc === "none") { el.setAttribute("data-lg", /center/.test(f.pi || "") ? "p" : "g"); if (!/center/.test(f.pi || "")) stack(el, rg); continue; }
       el.setAttribute("data-lg", "g");
       columns(el, cs, gtc, cg, rg, root);
     }
@@ -292,7 +371,7 @@
     // place each child: an explicit grid-column where that column is still free in this row, else the next free cell
     var row = 0, col = 0, used = {}, cells = [];
     list.forEach(function (k) {
-      var gc = cssv(getComputedStyle(k), "gc"), span = 1, at = -1;
+      var gc = info(k, true).gc || "", span = 1, at = -1;
       if (/^1\s*\/\s*-1$/.test(gc)) { if (col) { row++; col = 0; } at = 0; span = n; }
       else if (/^\d+$/.test(gc)) { at = Math.min(n, +gc) - 1; if (used[row + ":" + at]) { row++; col = 0; } }
       else { while (used[row + ":" + col]) { col++; if (col >= n) { row++; col = 0; } } at = col; }
@@ -349,9 +428,99 @@
     });
   }
 
+  // ---- CSS variables (Chromium 49). See the top; parse() also feeds gap and grid there
+  var forced = (function () { try { return localStorage.getItem("tubehaus.legacy") === "38"; } catch (e) { return false; } })();
+  var noVars = forced || !(window.CSS && CSS.supports("--lg-probe", "0"));
+  var noFilter = !(window.CSS && CSS.supports("filter", "none"));
+  var noNotList = (function () { try { document.querySelector(":not(a, b)"); return false; } catch (e) { return true; } })();
+  var parsed = [], getVar = function () { return null; };
+  function closing(s, open, a, b) {   // where the a...b that starts at open ends
+    for (var d = 0, i = open; i < s.length; i++) { var c = s.charAt(i); if (c === a) d++; else if (c === b && --d === 0) return i; }
+    return s.length;
+  }
+  function decls(body) {   // "a: b; c: url(x;y)" -> [["a", "b"], ["c", "url(x;y)"]]
+    var out = [], depth = 0, q = "", from = 0;
+    for (var i = 0; i <= body.length; i++) {
+      var c = body.charAt(i);
+      if (q) { if (c === q && body.charAt(i - 1) !== "\\") q = ""; continue; }
+      if (c === '"' || c === "'") q = c;
+      else if (c === "(") depth++;
+      else if (c === ")") depth--;
+      else if ((c === ";" && !depth) || i === body.length) {
+        var t = body.slice(from, i), k = t.indexOf(":");
+        if (k > 0) out.push([t.slice(0, k).trim().toLowerCase(), t.slice(k + 1).replace(/\s*!important\s*$/, "").trim()]);
+        from = i + 1;
+      }
+    }
+    return out;
+  }
+  // the rules in order, [{ sel, media, d: [[property, value], ...] }]; inside @media too, other @-blocks skipped
+  function parse(css, media, out) {
+    css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (var i = 0; i < css.length;) {
+      var open = css.indexOf("{", i);
+      if (open < 0) break;
+      var head = css.slice(i, open), close = closing(css, open, "{", "}");
+      head = head.slice(head.lastIndexOf(";") + 1).trim();   // after @charset / @import
+      if (/^@media/i.test(head)) parse(css.slice(open + 1, close), head.replace(/^@media\s*/i, ""), out);
+      else if (head && head.charAt(0) !== "@") out.push({ sel: head, media: media, d: decls(css.slice(open + 1, close)) });
+      i = close + 1;
+    }
+    return out;
+  }
+  // a variable's value: from the rules that apply to <html> now (theme, TV), else the first rule that sets it
+  function varTable() {
+    var root = {}, any = {}, html = document.documentElement;
+    parsed.forEach(function (r) {
+      var defs = r.d.filter(function (d) { return d[0].indexOf("--") === 0; });
+      if (!defs.length) return;
+      var on = false;
+      try { on = (!r.media || matchMedia(r.media).matches) && html.matches(r.sel); } catch (e) { }
+      defs.forEach(function (d) { if (on) root[d[0]] = d[1]; if (!(d[0] in any)) any[d[0]] = d[1]; });
+    });
+    return function (n) { return n in root ? root[n] : n in any ? any[n] : null; };
+  }
+  function resolveVars(css, get, depth) {
+    depth = depth || 0;
+    var out = "", i = 0, at;
+    while ((at = css.indexOf("var(", i)) >= 0) {
+      var end = closing(css, at + 3, "(", ")"), inner = css.slice(at + 4, end), k = inner.indexOf(",");
+      var v = get((k < 0 ? inner : inner.slice(0, k)).trim());
+      if (v == null || v === "") v = k < 0 ? "" : inner.slice(k + 1).trim();
+      out += css.slice(i, at) + (depth < 8 ? resolveVars(v, get, depth + 1) : v);
+      i = end + 1;
+    }
+    return out + css.slice(i);
+  }
+  function flatCalc(css) {   // calc(1px + calc(2px * 3)) -> calc(1px + (2px * 3)): older browsers don't nest calc()
+    var out = "", i = 0, at;
+    while ((at = css.indexOf("calc(", i)) >= 0) {
+      var end = closing(css, at + 4, "(", ")");
+      out += css.slice(i, at) + "calc(" + css.slice(at + 5, end).replace(/calc\(/g, "(") + ")";
+      i = end + 1;
+    }
+    return out + css.slice(i);
+  }
+  // var() in an element's own style attribute (and the variables it sets for itself, where it sets them)
+  function inlineVars() {
+    if (!noVars) return;
+    var els = document.querySelectorAll('[style*="var"]');   // no "(" in the selector: some engines trip on it
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].getAttribute("style").indexOf("var(--") < 0) continue;
+      var own = {};
+      decls(els[i].getAttribute("style")).forEach(function (d) { if (d[0].indexOf("--") === 0) own[d[0]] = d[1]; });
+      els[i].setAttribute("style", flatCalc(resolveVars(els[i].getAttribute("style"), function (n) { return n in own ? own[n] : getVar(n); })));
+    }
+  }
+
   function build() {
     var root = getComputedStyle(document.documentElement);
-    style.textContent = sources.map(function (s) { s = mix(s, root); return noMath ? cssMath(s, root) : s; }).join("\n");
+    if (noVars) getVar = varTable();
+    style.textContent = sources.map(function (s) {
+      if (noVars) s = flatCalc(resolveVars(s, getVar));
+      s = mix(s, root);
+      return noMath ? cssMath(s, root) : s;
+    }).join("\n");
   }
   function sized() {
     ratios.forEach(function (r) {
@@ -371,14 +540,27 @@
     });
   }
 
-  Promise.all(links.map(function (l) { return fetch(l.href).then(function (r) { return r.text(); }); })).then(function (texts) {
+  // by XMLHttpRequest: Chromium 38 has no fetch (its polyfill comes with the app, after this)
+  function get(url) {
+    return new Promise(function (ok, no) {
+      var x = new XMLHttpRequest();
+      x.open("GET", url);
+      x.onload = function () { if (x.status >= 200 && x.status < 300) ok(x.responseText); else no(new Error(x.status)); };
+      x.onerror = no;
+      x.send();
+    });
+  }
+  Promise.all(links.map(function (l) { return get(l.href); })).then(function (texts) {
     sources = texts.map(function (t) {
       if (noFocusVisible) t = t.replace(/:focus-visible/g, ":focus");
-      if (!flexGap || noGrid) t = gapVars(t);
-      if (noGrid) t = gridVars(t);
+      if (!noVars && (!flexGap || noGrid)) t = gapVars(t);
+      if (!noVars && noGrid) t = gridVars(t);
       if (noEnv) t = envOut(t);
+      if (noFilter) t = t.replace(/(^|[{;\s])filter(\s*:)/g, "$1-webkit-filter$2");
+      if (noNotList) t = t.replace(/:not\(([^()]*,[^()]*)\)/g, function (_, list) { return list.split(",").map(function (x) { return ":not(" + x.trim() + ")"; }).join(""); });
       t = selectors(t.replace(/(\d)dvh/g, "$1vh")); aspects(t); return t;
     });
+    if (noVars) sources.forEach(function (t) { parse(t, "", parsed); });
     build();
     if (!flexGap) gapSetup();
     if (noGrid) gridSetup();
@@ -386,12 +568,13 @@
     // the theme lives on <html> (its class and data attributes): mixed colours again when it changes
     new MutationObserver(function () { build(); later(); }).observe(document.documentElement, { attributes: true });
     var due = false;
-    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; sized(); gapped(); gridded(); }); } }
+    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; inlineVars(); sized(); gapped(); gridded(); }); } }
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     addEventListener("resize", later);
     if (noMath) addEventListener("resize", build);
+    inlineVars();
     sized();
     gapped();
     gridded();
-  }).catch(function () {});
+  }).catch(function (e) { if (window.__beacon) window.__beacon({ ev: "legacycss", msg: String(e && (e.stack || e.message) || e).slice(0, 180) }); });
 })();

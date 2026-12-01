@@ -4,10 +4,16 @@
   "type": "module",
   "description": "Builds web/y/legacy/: the web app for TV browsers older than Chromium 80 (see build.mjs)",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "check": "node check.mjs"
   },
   "devDependencies": {
+    "@swc/core": "1.7.26",
+    "acorn": "8.14.0",
+    "core-js": "3.38.1",
     "esbuild": "0.25.0",
-    "regexpu-core": "6.2.0"
+    "intersection-observer": "0.12.2",
+    "regexpu-core": "6.2.0",
+    "whatwg-fetch": "3.6.20"
   }
 }

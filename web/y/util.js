@@ -103,14 +103,25 @@ const DEFAULTS = {
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
-export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
+const saved = (o, k) => {
+  try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
+  dispatchEvent(new CustomEvent("settings", { detail: k }));
+};
+// every change is saved at once. Browsers without Proxy (Chromium 38: LG webOS 3) get the same through accessors, for
+// every setting there is when the app starts (all the defaults and anything saved); one first set later isn't saved
+export const settings = typeof Proxy === "function" ? new Proxy({ ...DEFAULTS, ...SET }, {
   set(o, k, v) {
     o[k] = v;
-    try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
-    dispatchEvent(new CustomEvent("settings", { detail: k }));
+    saved(o, k);
     return true;
   },
-});
+}) : (() => {
+  const store = { ...DEFAULTS, ...SET }, view = {};
+  for (const k of Object.keys(store)) {
+    Object.defineProperty(view, k, { enumerable: true, get: () => store[k], set: (v) => { store[k] = v; saved(store, k); } });
+  }
+  return view;
+})();
 export const local = {
   get(k, d) { try { const v = localStorage.getItem("yt." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); } catch { } },
