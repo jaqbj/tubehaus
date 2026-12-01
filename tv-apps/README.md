@@ -23,6 +23,16 @@ The files are attached to each server release: `TubeHaus-webOS-<version>.ipk` an
 
 Developer Mode stays on for 50 hours at a time; the Developer Mode app extends it.
 
+**Which LG TVs.** The TV's own browser runs the app, so its age matters:
+
+| webOS | TVs from | Browser | |
+|---|---|---|---|
+| 22 and newer | 2022 on | Chromium 87+ | the app as it is |
+| 5, 6 | 2020, 2021 | Chromium 68, 79 | a build of the same app made for older browsers (`web/y/legacy/`), loaded by itself |
+| 4 and older | before 2020 | Chromium 53 and older | not supported (no CSS grid) |
+
+The build for webOS 5 and 6 is new and not yet tried on those TVs: reports are welcome. It comes from `scripts/legacy/build.mjs` (run it after changing `web/y/`; CI checks it is current).
+
 ## Samsung (Tizen)
 
 Samsung TVs only install apps signed with a certificate made for that TV, so the project is

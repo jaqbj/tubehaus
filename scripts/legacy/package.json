@@ -1,0 +1,12 @@
+{
+  "name": "tubehaus-legacy-build",
+  "private": true,
+  "type": "module",
+  "description": "Builds web/y/legacy/: the web app for TV browsers older than Chromium 80 (see build.mjs)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}

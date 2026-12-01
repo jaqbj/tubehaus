@@ -26,6 +26,11 @@ jobs:
           done
           exit $fail
 
+      - name: Build for older TV browsers is current
+        run: |
+          cd scripts/legacy && npm ci --no-audit --no-fund && npm run build
+          git diff --exit-code -- ../../web/y/legacy || { echo "::error::web/y/legacy is out of date: cd scripts/legacy && npm ci && npm run build"; exit 1; }
+
       - name: Translations complete
         run: node scripts/i18n-check.mjs --strict
 

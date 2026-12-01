@@ -1,0 +1,72 @@
+# TubeHaus as a Docker Swarm stack (Portainer: Stacks -> Add stack -> paste this), pinned to one node.
+# For testing the web app from a checkout: the web image's own app is replaced by a folder on that node,
+#   rsync -a --delete web/ alaski:/opt/tubehaus/web/
+# (point TUBEHAUS_WEB_DIR elsewhere if you keep it somewhere else; remove that volume line to use the image's app).
+#
+# Differences from docker-compose.yml, because Swarm has no equivalent:
+#  - no bgutil (Swarm has no network_mode: service:...). It only gives yt-dlp PO tokens for live streams;
+#    videos are unaffected.
+#  - restart/depends_on become deploy.restart_policy (Swarm starts services in any order; Caddy retries).
+#
+# Environment variables (Portainer: "Environment variables" below the editor), all optional:
+#   TUBEHAUS_HTTP_PORT  host port the app is published on            (default 8080)
+#   TUBEHAUS_URL        the address you open it at                    (e.g. http://192.168.1.20:8080)
+#   TUBEHAUS_WARP       1 = YouTube through Cloudflare WARP, 0 = straight from this host (default 1)
+#   TUBEHAUS_WEB_DIR    the web/ folder on the node                    (default /opt/tubehaus/web)
+
+services:
+  caddy:
+    image: ghcr.io/biolend83/tubehaus-web:latest
+    environment:
+      TUBEHAUS_SITE: ":80"                 # plain HTTP inside; the host port is below
+      TUBEHAUS_AUTH: auto
+      TUBEHAUS_SERVER: tubehaus:3010
+    ports:
+      # mode host: the server sees the TV's own address (sign-in limits, logs) instead of Swarm's
+      - target: 80
+        published: ${TUBEHAUS_HTTP_PORT:-8080}
+        protocol: tcp
+        mode: host
+    volumes:
+      - ${TUBEHAUS_WEB_DIR:-/opt/tubehaus/web}:/srv/web:ro
+      - caddy-data:/data
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == alaski
+      restart_policy:
+        condition: any
+        delay: 5s
+
+  tubehaus:
+    image: ghcr.io/biolend83/tubehaus:latest
+    cap_add: [NET_ADMIN]                   # WARP's routing (Docker 20.10+ in Swarm); not needed with TUBEHAUS_WARP=0
+    init: true
+    environment:
+      HT_SITE: ":80"
+      HT_PUBLIC_URL: ${TUBEHAUS_URL:-}
+      HT_WARP: ${TUBEHAUS_WARP:-1}
+      HT_VID_PREFETCH: "4"
+    volumes:
+      - tubehaus-data:/data
+      - warp-data:/var/lib/cloudflare-warp
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3010/api/p/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == alaski
+      restart_policy:
+        condition: any
+        delay: 5s
+
+volumes:
+  caddy-data:
+  tubehaus-data:
+  warp-data:

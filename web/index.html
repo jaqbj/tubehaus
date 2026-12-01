@@ -147,6 +147,9 @@
   })();
 </script>
 <!-- the interface language first, then the app (#106: no top-level await for older TV browsers) -->
-<script type="module">import("/y/i18n.js").then((m) => m.ready).then(() => import("/y/main.js?v=__V__"));</script>
+<!-- TV browsers before Chromium 80 (LG webOS 5 and 6) can't read the app's modules: they get the same app built
+     for them as one script (y/legacy/, made by scripts/legacy/build.mjs), and the module below stays quiet -->
+<script>try { new Function("a?.b ?? c"); } catch (e) { window.__legacy = true; var l = document.createElement("script"); l.src = "/y/legacy/index.js?v=__V__"; document.body.appendChild(l); }</script>
+<script type="module">if (!window.__legacy) import("/y/i18n.js").then((m) => m.ready).then(() => import("/y/main.js?v=__V__"));</script>
 </body>
 </html>
