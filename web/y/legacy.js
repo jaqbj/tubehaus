@@ -432,6 +432,13 @@
   var forced = (function () { try { return localStorage.getItem("tubehaus.legacy") === "38"; } catch (e) { return false; } })();
   var noVars = forced || !(window.CSS && CSS.supports("--lg-probe", "0"));
   var noFilter = !(window.CSS && CSS.supports("filter", "none"));
+  // overflow: clip is Chromium 90+: before it, html's "overflow-x: clip" was dropped and the page could be scrolled
+  // sideways (focus moving right pulled the whole page left). hidden does the same on <html> (it goes to the viewport)
+  var noClip = !(window.CSS && CSS.supports("overflow-x", "clip"));
+  // appearance without -webkit- is Chromium 84+: before it the switches were drawn over a native checkbox
+  // backdrop-filter is Chromium 76+: without the blur the see-through top bar shows the page through its text
+  var noBlur = !(window.CSS && (CSS.supports("backdrop-filter", "blur(1px)") || CSS.supports("-webkit-backdrop-filter", "blur(1px)")));
+  var noAppearance = !(window.CSS && CSS.supports("appearance", "none"));
   var noNotList = (function () { try { document.querySelector(":not(a, b)"); return false; } catch (e) { return true; } })();
   var parsed = [], getVar = function () { return null; };
   function closing(s, open, a, b) {   // where the a...b that starts at open ends
@@ -528,7 +535,8 @@
       for (var i = 0; i < els.length; i++) {
         var el = els[i], cs = getComputedStyle(el);
         if (cs.aspectRatio) continue;
-        var box = el.getBoundingClientRect();
+        // after gap and grid have set the widths; the layout size, not the drawn one (a focused thumbnail is scaled)
+        var box = { width: el.offsetWidth, height: el.offsetHeight };
         if (r[2]) {
           // the width from the height (max-width still caps it); only widths set here (data-arw) are set again
           if (box.height > 0 && (!el.style.width || el.dataset.arw)) { el.style.width = Math.round(box.height / r[1]) + "px"; el.dataset.arw = "1"; }
@@ -556,10 +564,13 @@
       if (!noVars && (!flexGap || noGrid)) t = gapVars(t);
       if (!noVars && noGrid) t = gridVars(t);
       if (noEnv) t = envOut(t);
+      if (noAppearance) t = t.replace(/(^|[{;\s])appearance(\s*:)/g, "$1-webkit-appearance$2");
+      if (noClip) t = t.replace(/(overflow(?:-[xy])?\s*:\s*)clip\b/g, "$1hidden");
       if (noFilter) t = t.replace(/(^|[{;\s])filter(\s*:)/g, "$1-webkit-filter$2");
       if (noNotList) t = t.replace(/:not\(([^()]*,[^()]*)\)/g, function (_, list) { return list.split(",").map(function (x) { return ":not(" + x.trim() + ")"; }).join(""); });
       t = selectors(t.replace(/(\d)dvh/g, "$1vh")); aspects(t); return t;
     });
+    if (noBlur) sources.push("#mast, .chips, #bnav { background: var(--bg); }");
     if (noVars) sources.forEach(function (t) { parse(t, "", parsed); });
     build();
     if (!flexGap) gapSetup();
@@ -568,13 +579,13 @@
     // the theme lives on <html> (its class and data attributes): mixed colours again when it changes
     new MutationObserver(function () { build(); later(); }).observe(document.documentElement, { attributes: true });
     var due = false;
-    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; inlineVars(); sized(); gapped(); gridded(); }); } }
+    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; inlineVars(); gapped(); gridded(); sized(); }); } }
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     addEventListener("resize", later);
     if (noMath) addEventListener("resize", build);
     inlineVars();
-    sized();
     gapped();
     gridded();
+    sized();
   }).catch(function (e) { if (window.__beacon) window.__beacon({ ev: "legacycss", msg: String(e && (e.stack || e.message) || e).slice(0, 180) }); });
 })();

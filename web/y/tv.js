@@ -17,7 +17,12 @@ export function isTV() {
 
 // .mi[data-a]: the items of the menus (account, player settings and quality, send to): plain divs, reached and
 // pressed here like buttons (focusEl gives them a tabindex, OK clicks them)
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([type=hidden]), select, [data-tvfocus], .mi[data-a]';
+// .sx-seg label: the settings' choices (theme, design, …) are radios hidden inside their labels: the label is the stop
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([type=hidden]), select, [data-tvfocus], .mi[data-a], .sx-seg label';
+// pressed with OK here (a div or label does nothing on Enter, a checkbox only on Space)
+const PRESS = '[data-tvfocus], .mi[data-a], .sx-seg label, input[type=checkbox]';
+// fields that keep some arrow keys for themselves (a checkbox or radio is pressed, not typed in)
+const TYPING = 'input:not([type=checkbox]):not([type=radio]), textarea, select';
 function visible(el) {
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4) return false;
@@ -47,12 +52,14 @@ function candidates() {
   });
 }
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-function move(dir) {
+function move(dir, from) {
   const list = candidates();
   if (!list.length) return false;
-  let cur = document.activeElement;
+  let cur = from || document.activeElement;
   if (!cur || cur === document.body || !list.includes(cur)) {
-    const first = list.find((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) || list[0];
+    // nothing focused yet: the first thing on screen in the page itself (not the top bar's ≡), else anything on screen
+    const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+    const first = list.find((el) => onScreen(el) && el.closest("#page")) || list.find(onScreen) || list[0];
     focusEl(first);
     return true;
   }
@@ -66,8 +73,13 @@ function move(dir) {
     else if (dir === "left") { if (b.right > a.left + 8) continue; along = a.left - b.right; across = Math.abs(bc.y - ac.y); }
     else if (dir === "down") { if (b.top < a.bottom - 8) continue; along = b.top - a.bottom; across = Math.abs(bc.x - ac.x); }
     else { if (b.bottom > a.top + 8) continue; along = a.top - b.bottom; across = Math.abs(bc.x - ac.x); }
-    // strongly prefer items in the same row / column
-    const score = Math.max(0, along) + across * (dir === "left" || dir === "right" ? 3 : 1.2);
+    // strongly prefer items in the same row / column: one level with it (overlapping) first, however far
+    const side = dir === "left" || dir === "right";
+    const level = side ? b.top < a.bottom && b.bottom > a.top : b.left < a.right && b.right > a.left;
+    // nothing on this level: stay (not up into the top bar), except into the side menu, which is shorter than the page
+    if (side && !level && across > 200 && !el.closest("#mguide, #guide")) continue;
+    // up/down: the nearest row first (a slider beside the column of switches is still the next row)
+    const score = (side && !level ? 1e5 : 0) + Math.max(0, along) + (level ? 0 : across * (side ? 3 : 0.3));
     if (score < bestScore) { bestScore = score; best = el; }
   }
   if (!best) return false;
@@ -166,7 +178,7 @@ export function initTV() {
 
   addEventListener("keydown", (e) => {
     const k = e.key;
-    const typing = e.target.closest?.("input,textarea,select");
+    const typing = e.target.closest?.(TYPING);
     // Back button (remotes deliver Back differently per browser; Samsung Tizen sends key code 10009, LG webOS 461)
     if (k === "GoBack" || k === "BrowserBack" || k === "XF86Back" || k === "Escape" || (k === "Backspace" && !typing) || e.keyCode === 10009 || e.keyCode === 461) {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -185,8 +197,12 @@ export function initTV() {
 
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
     if (typing) {
-      // search box: up/down leaves it (left/right moves between letters)
-      if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); e.target.blur(); move(arrows[k]); }
+      // search box: up/down leaves it, left/right too at the start / end of the text (otherwise they move between
+      // letters); a list (select) is left by any arrow. The move starts from the field (blurring it first lost the place)
+      const t = e.target, txt = t.matches("input, textarea") && typeof t.selectionStart === "number";
+      const leave = k === "ArrowDown" || k === "ArrowUp" || (arrows[k] && (!txt
+        || (k === "ArrowRight" && t.selectionEnd >= t.value.length) || (k === "ArrowLeft" && t.selectionStart === 0)));
+      if (leave) { e.preventDefault(); e.stopImmediatePropagation(); move(arrows[k], t); }
       return;
     }
     // the remote's menu (≡) button = settings menu
@@ -221,7 +237,7 @@ export function initTV() {
       if (!move(arrows[k]) && k === "ArrowUp") { scrollTo({ top: 0, behavior: "smooth" }); }
       return;
     }
-    if (k === "Enter" && document.activeElement?.matches?.("[data-tvfocus], .mi[data-a]")) { e.preventDefault(); document.activeElement.click(); }
+    if (k === "Enter" && document.activeElement?.matches?.(PRESS)) { e.preventDefault(); document.activeElement.click(); }
   }, true);
 
   // first focus after a page change: watch page = the player, elsewhere = the first video
