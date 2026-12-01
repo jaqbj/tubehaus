@@ -29,7 +29,8 @@ Developer Mode stays on for 50 hours at a time; the Developer Mode app extends i
 |---|---|---|---|
 | 22 and newer | 2022 on | Chromium 87+ | the app as it is |
 | 4, 5, 6 | 2018 to 2021 | Chromium 53, 68, 79 | a build of the same app made for older browsers (`web/y/legacy/`), loaded by itself |
-| 3 and older | before 2018 | Chromium 38 and older | not supported |
+| 3 | 2016, 2017 | Chromium 38 | experimental, on the `webos3` branch: a plain ES5 build (`web/y/legacy/index38.js`), see [TESTING-WEBOS3.md](../TESTING-WEBOS3.md) |
+| older | before 2016 | | not supported |
 
 The build for older browsers is new: tried on webOS 5 (2020) so far, reports are welcome. On webOS 4 it also stands
 in for CSS grid (`web/y/legacy.js`), so some screens may be laid out a little differently there. It comes from `scripts/legacy/build.mjs` (run it after changing `web/y/`; CI checks it is current).
