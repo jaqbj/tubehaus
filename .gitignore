@@ -21,3 +21,6 @@ web/y/local.js
 
 # the legacy TV build's tools (scripts/legacy: npm ci)
 scripts/legacy/node_modules/
+
+# local screenshots from TV testing
+screens/
