@@ -13,6 +13,7 @@ import { $t, LANG, LANGS, LOCALE, REGION, FIRST_VISIT, translateDom, langLabel }
 
 // static text of index.html in the interface language
 translateDom(document.body);
+document.documentElement.classList.remove("i18n-wait");   // index.html kept the untranslated page out of sight
 const regionBadge = document.getElementById("region");
 if (regionBadge) regionBadge.textContent = REGION;
 document.title = $t("튜브하우스");
