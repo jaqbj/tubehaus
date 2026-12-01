@@ -359,7 +359,8 @@
       for (var i = 0; i < els.length; i++) {
         var el = els[i], cs = getComputedStyle(el);
         if (cs.aspectRatio) continue;
-        var box = el.getBoundingClientRect();
+        // after gap and grid have set the widths; the layout size, not the drawn one (a focused thumbnail is scaled)
+        var box = { width: el.offsetWidth, height: el.offsetHeight };
         if (r[2]) {
           // the width from the height (max-width still caps it); only widths set here (data-arw) are set again
           if (box.height > 0 && (!el.style.width || el.dataset.arw)) { el.style.width = Math.round(box.height / r[1]) + "px"; el.dataset.arw = "1"; }
@@ -371,14 +372,24 @@
     });
   }
 
+  // overflow: clip is Chromium 90+: before it, html's "overflow-x: clip" was dropped and the page could be scrolled
+  // sideways (focus moving right pulled the whole page left). hidden does the same on <html> (it goes to the viewport)
+  var noClip = !(window.CSS && CSS.supports("overflow-x", "clip"));
+  // backdrop-filter is Chromium 76+: without the blur the see-through top bar shows the page through its text
+  var noBlur = !(window.CSS && (CSS.supports("backdrop-filter", "blur(1px)") || CSS.supports("-webkit-backdrop-filter", "blur(1px)")));
+  // appearance without -webkit- is Chromium 84+: before it the switches were drawn over a native checkbox
+  var noAppearance = !(window.CSS && CSS.supports("appearance", "none"));
   Promise.all(links.map(function (l) { return fetch(l.href).then(function (r) { return r.text(); }); })).then(function (texts) {
     sources = texts.map(function (t) {
       if (noFocusVisible) t = t.replace(/:focus-visible/g, ":focus");
       if (!flexGap || noGrid) t = gapVars(t);
       if (noGrid) t = gridVars(t);
       if (noEnv) t = envOut(t);
+      if (noAppearance) t = t.replace(/(^|[{;\s])appearance(\s*:)/g, "$1-webkit-appearance$2");
+      if (noClip) t = t.replace(/(overflow(?:-[xy])?\s*:\s*)clip\b/g, "$1hidden");
       t = selectors(t.replace(/(\d)dvh/g, "$1vh")); aspects(t); return t;
     });
+    if (noBlur) sources.push("#mast, .chips, #bnav { background: var(--bg); }");
     build();
     if (!flexGap) gapSetup();
     if (noGrid) gridSetup();
@@ -386,12 +397,12 @@
     // the theme lives on <html> (its class and data attributes): mixed colours again when it changes
     new MutationObserver(function () { build(); later(); }).observe(document.documentElement, { attributes: true });
     var due = false;
-    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; sized(); gapped(); gridded(); }); } }
+    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; gapped(); gridded(); sized(); }); } }
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     addEventListener("resize", later);
     if (noMath) addEventListener("resize", build);
-    sized();
     gapped();
     gridded();
+    sized();
   }).catch(function () {});
 })();
