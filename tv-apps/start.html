@@ -15,12 +15,16 @@
   button { font: inherit; padding: 16px 48px; border-radius: 40px; border: 3px solid transparent; background: #8c9eff; color: #0b0d16; }
   input:focus, button:focus { outline: none; border-color: #fff; }
   .err { color: #ff8a80; min-height: 1.4em; }
+  .hint { font-size: 24px; color: #6f76a0; }
+  /* a saved address opens by itself: only where it goes, until a button is pressed */
+  .opening #addr, .opening #go, .opening .err { display: none; }
 </style>
 </head>
 <body>
-<main>
+<main id="main">
   <h1>TubeHaus</h1>
   <p id="msg">The address of your TubeHaus, as you open it in a browser</p>
+  <p class="hint" id="hint" hidden></p>
   <input id="addr" type="url" placeholder="http://192.168.1.10:8796" autocomplete="off" spellcheck="false">
   <button id="go">Open</button>
   <p class="err" id="err"></p>
@@ -29,6 +33,7 @@
 (function () {
   var KEY = "tubehaus.server";
   var addr = document.getElementById("addr"), go = document.getElementById("go"), msg = document.getElementById("msg"), err = document.getElementById("err");
+  var main = document.getElementById("main"), hint = document.getElementById("hint");
   var saved = null, timer = null;
   try { saved = localStorage.getItem(KEY); } catch (e) { }
   var ko = /^ko/i.test(navigator.language || "");
@@ -57,7 +62,14 @@
   addr.addEventListener("keydown", function (e) { if (e.keyCode === 13) { e.preventDefault(); submit(); } });
   // remote arrows: between the box and the button
   document.addEventListener("keydown", function (e) {
-    if (timer) { clearTimeout(timer); timer = null; msg.textContent = ko ? "주소를 바꾸고 열기를 누르세요" : "Change the address, then press Open"; }
+    if (timer) {
+      // stay here to change the address: the box and the button come back
+      clearTimeout(timer); timer = null;
+      main.className = ""; hint.hidden = true;
+      msg.textContent = ko ? "주소를 바꾸고 열기를 누르세요" : "Change the address, then press Open";
+      go.focus();
+      if (e.keyCode === 13 || e.keyCode === 38 || e.keyCode === 40) { e.preventDefault(); return; }   // this press only stops the countdown
+    }
     if (e.keyCode === 40 && document.activeElement === addr) { e.preventDefault(); go.focus(); }
     else if (e.keyCode === 38 && document.activeElement === go) { e.preventDefault(); addr.focus(); }
     else if (e.keyCode === 10009 || e.keyCode === 461) {
@@ -68,10 +80,12 @@
 
   if (saved) {
     addr.value = saved;
-    // opens by itself; any key in the next 3 seconds stays here to change the address
-    msg.textContent = ko ? "잠시 후 열려요 · 주소를 바꾸려면 아무 버튼이나 누르세요" : "Opening in a moment · press any button to change the address";
-    go.focus();
-    timer = setTimeout(function () { open(saved); }, 3000);
+    // opens by itself, showing only where; any button in the next 2 seconds stays here to change the address
+    main.className = "opening";
+    msg.textContent = (ko ? "여는 중: " : "Opening ") + saved.replace(/^https?:\/\//i, "") + "…";
+    hint.textContent = ko ? "주소를 바꾸려면 아무 버튼이나 누르세요" : "Press any button to change the address";
+    hint.hidden = false;
+    timer = setTimeout(function () { open(saved); }, 2000);
   } else {
     addr.focus();
   }
