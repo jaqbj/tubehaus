@@ -28,10 +28,11 @@ Developer Mode stays on for 50 hours at a time; the Developer Mode app extends i
 | webOS | TVs from | Browser | |
 |---|---|---|---|
 | 22 and newer | 2022 on | Chromium 87+ | the app as it is |
-| 5, 6 | 2020, 2021 | Chromium 68, 79 | a build of the same app made for older browsers (`web/y/legacy/`), loaded by itself |
-| 4 and older | before 2020 | Chromium 53 and older | not supported (no CSS grid) |
+| 4, 5, 6 | 2018 to 2021 | Chromium 53, 68, 79 | a build of the same app made for older browsers (`web/y/legacy/`), loaded by itself |
+| 3 and older | before 2018 | Chromium 38 and older | not supported |
 
-The build for webOS 5 and 6 is new and not yet tried on those TVs: reports are welcome. It comes from `scripts/legacy/build.mjs` (run it after changing `web/y/`; CI checks it is current).
+The build for older browsers is new: tried on webOS 5 (2020) so far, reports are welcome. On webOS 4 it also stands
+in for CSS grid (`web/y/legacy.js`), so some screens may be laid out a little differently there. It comes from `scripts/legacy/build.mjs` (run it after changing `web/y/`; CI checks it is current).
 
 ## Samsung (Tizen)
 

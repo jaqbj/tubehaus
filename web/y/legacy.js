@@ -7,6 +7,8 @@
 // And on webOS 5 (Chromium 68): env() (Chromium 69) becomes its fallback (TVs have no notch: the masthead's height
 // --mast is built from it, and without it the masthead shrinks and the side menu falls down the page), and min(),
 // max() and clamp() (Chromium 79) become the size they work out to on this screen (below).
+// And on webOS 4 (Chromium 53, no CSS grid at all): a grid becomes a wrapping flex box whose children get the grid's
+// column widths, places and gaps (below).
 (function () {
   var links = [].slice.call(document.querySelectorAll('link[rel="stylesheet"][href*="/y/"]'));
   var sources = [], style = document.createElement("style"), probe = document.createElement("canvas").getContext("2d");
@@ -80,12 +82,21 @@
   var noFocusVisible = (function () { try { document.querySelector(":focus-visible"); return false; } catch (e) { return true; } })();
   var gapRules = [], gapAll = "", gapSeen = new WeakMap();
   function gapValue(v) { return !v || v === "normal" ? "0px" : v; }
+  // Chromium 53 (webOS 4) doesn't know gap at all and drops it from what it parsed: each gap is also written as a
+  // custom property (--lg-gap, --lg-row-gap, --lg-column-gap), which every browser keeps, and read from there
+  function gapVars(css) {
+    return css.replace(/(^|[{;\s])(row-gap|column-gap|gap)(\s*:\s*)([^;{}]+)/g, function (all, lead, prop, colon, v) {
+      return all + "; --lg-" + prop + ": " + v.replace(/\s*!important\s*$/, "");
+    });
+  }
+  function words(v) { return (v.match(/(?:[^\s(]+|\([^()]*(?:\([^()]*\)[^()]*)*\))+/g) || []); }
   function collect(rules, media, autos) {
     for (var i = 0; i < rules.length; i++) {
       var r = rules[i];
       if (r.cssRules && r.media) { collect(r.cssRules, r.media.mediaText, autos); continue; }
       if (!r.selectorText || !r.style) continue;
-      var rg = r.style.rowGap, cg = r.style.columnGap;
+      var g = words(r.style.getPropertyValue("--lg-gap").trim());
+      var rg = r.style.getPropertyValue("--lg-row-gap").trim() || g[0] || "", cg = r.style.getPropertyValue("--lg-column-gap").trim() || g[1] || g[0] || "";
       if (rg || cg) {
         try { document.querySelector(r.selectorText); } catch (e) { continue; }
         gapRules.push({ sel: r.selectorText, r: gapValue(rg), c: gapValue(cg), media: media });
@@ -119,7 +130,7 @@
       var g = null;   // the last rule in the stylesheet that applies (close enough: specificity is not weighed)
       for (var j = gapRules.length - 1; j >= 0; j--) if (on[j] && el.matches(gapRules[j].sel)) { g = gapRules[j]; break; }
       var cs = getComputedStyle(el), mode = "";
-      if (g && /flex/.test(cs.display)) mode = cs.flexWrap !== "nowrap" ? "w" : /column/.test(cs.flexDirection) ? "c" : "r";
+      if (g && /flex/.test(cs.display) && !el.hasAttribute("data-lg")) mode = cs.flexWrap !== "nowrap" ? "w" : /column/.test(cs.flexDirection) ? "c" : "r";
       if (mode) { el.setAttribute("data-fg", mode); el.style.setProperty("--fg-r", g.r); el.style.setProperty("--fg-c", g.c); }
       else if (el.hasAttribute("data-fg")) el.removeAttribute("data-fg");
     }
@@ -186,6 +197,155 @@
     return out + css.slice(last);
   }
 
+  // ---- CSS grid (Chromium 57). Each grid property (and every display) is also written as a custom property, which
+  // the browser keeps and cascades (media queries and specificity included); "* { --lg-...: initial }" in front keeps
+  // children from inheriting them. An element whose --lg-d comes out "grid" gets data-lg (a wrapping flex box; "c": a
+  // row that scrolls sideways, grid-auto-flow: column; "p": place-items: center only) and its children their width,
+  // order and margins from grid-template-columns, grid-column and the gaps. Done again when children or width change.
+  var noGrid = !(window.CSS && CSS.supports("display", "grid"));
+  var GRIDPROPS = { "display": "d", "grid-template-columns": "gtc", "grid-template-rows": "gtr", "grid-auto-flow": "gaf",
+    "grid-auto-columns": "gac", "grid-column": "gc", "place-items": "pi" };
+  function gridVars(css) {
+    css = css.replace(/(^|[{;\s])(display|grid-template-columns|grid-template-rows|grid-auto-flow|grid-auto-columns|grid-column|place-items)(\s*:\s*)([^;{}]+)/g,
+      function (all, lead, prop, colon, v) { return all + "; --lg-" + GRIDPROPS[prop] + ": " + v.replace(/\s*!important\s*$/, ""); });
+    return "* { --lg-d: initial; --lg-gtc: initial; --lg-gtr: initial; --lg-gaf: initial; --lg-gac: initial; --lg-gc: initial; --lg-pi: initial; --lg-gap: initial; --lg-row-gap: initial; --lg-column-gap: initial; }\n" + css;
+  }
+  var gridAll = "", gridSeen = new WeakMap(), gridStyle = null;
+  function gridSetup() {
+    var sels = [];
+    (function walk(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.cssRules && r.media) { walk(r.cssRules); continue; }
+        if (r.selectorText && r.style && /grid/.test(r.style.getPropertyValue("--lg-d"))) {
+          try { document.querySelector(r.selectorText); sels.push(r.selectorText); } catch (e) { }
+        }
+      }
+    })(style.sheet.cssRules);
+    gridAll = sels.join(", ");
+    gridStyle = document.createElement("style");
+    gridStyle.textContent = "[data-lg=g] { display: flex; flex-wrap: wrap; align-content: flex-start; }\n" +
+      "[data-lg=c] { display: flex; flex-wrap: nowrap; }\n[data-lg=c] > * { flex-shrink: 0; }\n" +
+      "[data-lg=p] { display: flex; align-items: center; justify-content: center; }\n" +
+      "[data-lg=g] > *, [data-lg=c] > * { box-sizing: border-box; }";
+    document.head.appendChild(gridStyle);
+  }
+  function cssv(cs, name) { return cs.getPropertyValue("--lg-" + name).trim(); }
+  function lenPx(v, el, root) { var n = px(v, root); return n === n ? n : parseFloat(v) || 0; }
+  // grid-template-columns -> [{ px } | { fr } | { auto }]
+  function tracks(t, width, gap, root) {
+    var out = [];
+    words(t.replace(/\s+/g, " ")).forEach(function (w) {
+      var m = /^repeat\(\s*([^,]+),\s*(.+)\)$/.exec(w);
+      if (m) {
+        var inner = words(m[2]), n = parseInt(m[1], 10);
+        if (!(n > 0)) {   // auto-fill / auto-fit: as many as the smallest size allows
+          var mm = /^minmax\(\s*([^,]+),/.exec(inner[0]), min = lenPx(mm ? mm[1] : inner[0], null, root) || 1;
+          n = Math.max(1, Math.floor((width + gap) / (min + gap)));
+        }
+        for (var i = 0; i < n; i++) inner.forEach(function (x) { out.push(track(x)); });
+      } else out.push(track(w));
+    });
+    function track(x) {
+      var mm = /^minmax\(\s*[^,]+,\s*([^)]+)\)$/.exec(x);
+      if (mm) x = mm[1].trim();
+      if (/fr$/.test(x)) return { fr: parseFloat(x) || 1 };
+      if (x === "auto" || /content/.test(x)) return { auto: true };
+      return { px: lenPx(x, null, root) };
+    }
+    return out;
+  }
+  function gridded() {
+    if (!gridAll) return;
+    var root = getComputedStyle(document.documentElement), page = document.documentElement.className + " " + innerWidth;
+    var els = document.querySelectorAll(gridAll);
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], key = page + "|" + (el.getAttribute("class") || "") + "|" + el.children.length + "|" + el.clientWidth;
+      if (gridSeen.get(el) === key) continue;
+      gridSeen.set(el, key);
+      var cs = getComputedStyle(el), d = cssv(cs, "d");
+      if (!/grid/.test(d)) { if (el.hasAttribute("data-lg")) { el.removeAttribute("data-lg"); clearKids(el); } continue; }
+      var gtc = cssv(cs, "gtc"), gaf = cssv(cs, "gaf"), gac = cssv(cs, "gac");
+      var g = words(cssv(cs, "gap") || ""), rg = lenPx(cssv(cs, "row-gap") || g[0] || "0", el, root), cg = lenPx(cssv(cs, "column-gap") || g[1] || g[0] || "0", el, root);
+      if (/column/.test(gaf)) { sideways(el, gac, cg, rg, cssv(cs, "gtr"), root); continue; }
+      if (!gtc || gtc === "none") { el.setAttribute("data-lg", /center/.test(cssv(cs, "pi")) ? "p" : "g"); if (!/center/.test(cssv(cs, "pi"))) stack(el, rg); continue; }
+      el.setAttribute("data-lg", "g");
+      columns(el, cs, gtc, cg, rg, root);
+    }
+  }
+  function kids(el) {
+    return [].filter.call(el.children, function (k) { return getComputedStyle(k).display !== "none" && !/absolute|fixed/.test(getComputedStyle(k).position); });
+  }
+  function clearKids(el) {
+    [].forEach.call(el.children, function (k) { ["flex", "width", "order", "marginLeft", "marginTop", "marginRight"].forEach(function (p) { k.style[p] = ""; }); });
+  }
+  // no columns given: one column, the row gap between
+  function stack(el, rg) {
+    kids(el).forEach(function (k, i) { k.style.flex = "0 0 100%"; k.style.marginTop = i ? rg + "px" : ""; });
+  }
+  function columns(el, cs, gtc, cg, rg, root) {
+    var width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var t = tracks(gtc, width, cg, root), n = t.length || 1, list = kids(el);
+    // place each child: an explicit grid-column where that column is still free in this row, else the next free cell
+    var row = 0, col = 0, used = {}, cells = [];
+    list.forEach(function (k) {
+      var gc = cssv(getComputedStyle(k), "gc"), span = 1, at = -1;
+      if (/^1\s*\/\s*-1$/.test(gc)) { if (col) { row++; col = 0; } at = 0; span = n; }
+      else if (/^\d+$/.test(gc)) { at = Math.min(n, +gc) - 1; if (used[row + ":" + at]) { row++; col = 0; } }
+      else { while (used[row + ":" + col]) { col++; if (col >= n) { row++; col = 0; } } at = col; }
+      for (var s2 = 0; s2 < span; s2++) used[row + ":" + (at + s2)] = 1;
+      cells.push({ k: k, row: row, col: at, span: span });
+      col = at + span;
+      if (col >= n) { row++; col = 0; }
+    });
+    // widths: fixed ones as given, "auto" as the child's own width, fr shares what is left
+    var w = t.map(function (x) { return x.px || 0; });
+    t.forEach(function (x, i) {
+      if (!x.auto) return;
+      cells.forEach(function (c) { if (c.col === i && c.span === 1) { c.k.style.flex = "0 0 auto"; c.k.style.width = ""; w[i] = Math.max(w[i], c.k.offsetWidth); } });
+    });
+    var fixed = w.reduce(function (a, b) { return a + b; }, 0) + cg * (n - 1);
+    var fr = t.reduce(function (a, x) { return a + (x.fr || 0); }, 0);
+    t.forEach(function (x, i) { if (x.fr) w[i] = Math.max(0, (width - fixed) * x.fr / fr); });
+    var before = function (i) { var s3 = 0; for (var j = 0; j < i; j++) s3 += w[j] + cg; return s3; };
+    var lastEnd = {}, last = {};
+    cells.sort(function (a, b) { return a.row - b.row || a.col - b.col; }).forEach(function (c, i) {
+      var cw = before(c.col + c.span) - before(c.col) - cg;
+      var start = lastEnd[c.row] == null ? 0 : lastEnd[c.row] + cg;
+      c.k.style.flex = "0 0 " + Math.floor(cw * 100) / 100 + "px";
+      c.k.style.width = Math.floor(cw * 100) / 100 + "px";
+      c.k.style.order = String(i);
+      var ml = Math.round((before(c.col) - start + (start ? cg : 0)) * 100) / 100;
+      c.k.style.marginLeft = ml > 0 ? ml + "px" : "";
+      c.k.style.marginTop = c.row ? rg + "px" : "";
+      c.k.style.marginRight = "";
+      lastEnd[c.row] = before(c.col + c.span) - cg;   // this item's right edge
+      last[c.row] = c;
+    });
+    // a row that isn't full: its last item takes the rest of the line, so the next row's first item can't move up
+    Object.keys(last).forEach(function (r) {
+      var rest = Math.floor(width - lastEnd[r]) - 1;
+      if (rest > 0) last[r].k.style.marginRight = rest + "px";
+    });
+  }
+  // grid-auto-flow: column: a row of fixed-width items that scrolls sideways (or N rows, filled column by column)
+  function sideways(el, gac, cg, rg, gtr, root) {
+    el.setAttribute("data-lg", "c");
+    var rows = /repeat\(\s*(\d+)/.exec(gtr || ""), n = rows ? +rows[1] : 1, list = kids(el);
+    var size = !gac || gac === "auto" ? "auto" : /^minmax\(/.test(gac) ? words(gac.slice(7, -1).replace(/,/g, " "))[0] : gac;
+    if (n > 1) {
+      el.style.flexDirection = "column"; el.style.flexWrap = "wrap";
+      var h = 0;
+      list.forEach(function (k) { h = Math.max(h, k.offsetHeight); });
+      el.style.height = n * h + (n - 1) * rg + "px";
+    }
+    list.forEach(function (k, i) {
+      k.style.flex = "0 0 " + size; k.style.width = size === "auto" ? "" : size;
+      if (n > 1) { k.style.marginTop = i % n ? rg + "px" : ""; k.style.marginLeft = i >= n ? cg + "px" : ""; }
+      else k.style.marginLeft = i ? cg + "px" : "";
+    });
+  }
+
   function build() {
     var root = getComputedStyle(document.documentElement);
     style.textContent = sources.map(function (s) { s = mix(s, root); return noMath ? cssMath(s, root) : s; }).join("\n");
@@ -206,20 +366,24 @@
   Promise.all(links.map(function (l) { return fetch(l.href).then(function (r) { return r.text(); }); })).then(function (texts) {
     sources = texts.map(function (t) {
       if (noFocusVisible) t = t.replace(/:focus-visible/g, ":focus");
+      if (!flexGap || noGrid) t = gapVars(t);
+      if (noGrid) t = gridVars(t);
       if (noEnv) t = envOut(t);
       t = selectors(t.replace(/(\d)dvh/g, "$1vh")); aspects(t); return t;
     });
     build();
     if (!flexGap) gapSetup();
+    if (noGrid) gridSetup();
     links.forEach(function (l) { l.disabled = true; });
     // the theme lives on <html> (its class and data attributes): mixed colours again when it changes
     new MutationObserver(function () { build(); later(); }).observe(document.documentElement, { attributes: true });
     var due = false;
-    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; sized(); gapped(); }); } }
+    function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; sized(); gapped(); gridded(); }); } }
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     addEventListener("resize", later);
     if (noMath) addEventListener("resize", build);
     sized();
     gapped();
+    gridded();
   }).catch(function () {});
 })();
