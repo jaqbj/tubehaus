@@ -252,6 +252,12 @@ export class Player {
     });
     // prefer the codec this device decodes smoothly in hardware (AV1 / VP9 / H.264)
     try { this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]); } catch { }
+    // A TV browser that can't change codec mid-stream (no SourceBuffer.changeType: LG webOS 4 and 5) gets one video
+    // codec for the whole video. Where every codec looks the same (no MediaCapabilities there), Shaka took H.264, which
+    // YouTube stops at 1080p: VP9 first there, which goes to 4K. A TV without VP9 has it filtered out before this.
+    if (TV_DEVICE && !(window.SourceBuffer && SourceBuffer.prototype.changeType)) {
+      try { this.sp.configure("preferredVideoCodecs", ["vp09", "vp9", "avc1"]); } catch { }
+    }
     this.sp.addEventListener("error", (e) => this.onError(e.detail));
     for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => { this.guard(); this.syncQualityLabel(); });
     this.sp.addEventListener("buffering", (e) => this.setBuffering(e.buffering));

@@ -87,6 +87,17 @@
     };
   }
 
+  // VP9 by its full name (vp09.00.51.08, Chromium 57). webOS 4 knows VP9 only as "vp9", so Shaka (which asks by the
+  // full name) dropped every VP9 track, and with them 1440p and 4K, which YouTube has only in VP9: 1080p H.264 was
+  // the best left. Shaka has this same fix but leaves it off on webOS. Only profile 0 (8-bit): HDR (profile 2) can't
+  // be named on these browsers. Here before Shaka loads, which keeps the browser's own function from the start.
+  if (window.MediaSource && MediaSource.isTypeSupported('video/webm; codecs="vp9"') && !MediaSource.isTypeSupported('video/webm; codecs="vp09.00.10.08"')) {
+    var vp9 = function (t) { return typeof t === "string" ? t.replace(/vp09\.00\.\d+\.08(?:\.[\d.]+)?/g, "vp9") : t; };
+    var isType = MediaSource.isTypeSupported.bind(MediaSource), addBuf = MediaSource.prototype.addSourceBuffer;
+    MediaSource.isTypeSupported = function (t) { return isType(vp9(t)); };
+    MediaSource.prototype.addSourceBuffer = function (t) { return addBuf.call(this, vp9(t)); };
+  }
+
   // ---- Chromium 63-76 (webOS 4 and 5)
   def(Promise.prototype, "finally", function (f) {
     return this.then(function (v) { return Promise.resolve(f()).then(function () { return v; }); },
