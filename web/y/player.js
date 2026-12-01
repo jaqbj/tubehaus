@@ -381,7 +381,11 @@ export class Player {
 
   play() {
     const p = this.video.play();
-    if (p) p.catch(() => {
+    if (p) p.catch((e) => {
+      // interrupted, not refused: a play() while the video is still loading (OK on the remote as it opens, on a slow
+      // TV) ends when the source arrives ("interrupted by a new load request"). load() plays it once it is ready;
+      // taking this for a refusal started it muted, or muted and unmuted it again, depending on timing
+      if (e && e.name === "AbortError") return;
       // if autoplay with sound is blocked, start muted and say so
       // (this mute is not saved; one tap on the video lifts it)
       if (!this.video.muted) {
