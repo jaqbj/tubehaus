@@ -52,6 +52,7 @@ services:
       HT_PUBLIC_URL: ${TUBEHAUS_URL:-}
       HT_WARP: ${TUBEHAUS_WARP:-1}
       HT_VID_PREFETCH: "4"
+      HT_ADMIN_TOKEN: ${TUBEHAUS_ADMIN_TOKEN:-}   # the key of /y/admin.html (usage counts); empty = off
     volumes:
       - tubehaus-data:/data
       - warp-data:/var/lib/cloudflare-warp

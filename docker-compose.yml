@@ -39,6 +39,7 @@ services:
       HT_PUBLIC_URL: ${TUBEHAUS_URL:-}               # empty: https://<TUBEHAUS_SITE>
       HT_VID_PREFETCH: ${TUBEHAUS_PREFETCH:-4}
       HT_WARP: ${TUBEHAUS_WARP:-1}                    # 0: YouTube straight from this host (a home connection), no WARP
+      HT_ADMIN_TOKEN: ${TUBEHAUS_ADMIN_TOKEN:-}       # the key of /y/admin.html (usage counts); empty = off
       # the rest is on the server's settings page; each one set in .env wins over the page (empty = the page's)
       TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-}               # "accounts" / "none" / "basic": fixed here
       HT_PUBLIC_MODE: ${TUBEHAUS_PUBLIC:-}

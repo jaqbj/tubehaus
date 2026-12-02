@@ -764,7 +764,7 @@ export default {
  "키가 맞지 않아요": "Wrong key",
  "잘못된 키를 너무 많이 넣었어요. 10분 뒤에 다시 해 주세요": "Too many wrong keys. Try again in 10 minutes",
  "먼저 사이트에 로그인해 주세요": "Sign in to the site first",
- "통계를 쓸 수 없는 서버예요 (HT_PUBLIC_MODE=1과 HT_ADMIN_TOKEN이 필요해요)": "Stats aren't available on this server (they need HT_PUBLIC_MODE=1 and HT_ADMIN_TOKEN)",
+ "통계를 쓸 수 없는 서버예요 (HT_ADMIN_TOKEN이 없어요)": "Stats aren't available on this server (HT_ADMIN_TOKEN isn't set)",
  "{0}시": "{0}:00",
  "{0} 기준": "as of {0}",
  "켜면 {0}초마다 새로고침": "When on, refreshes every {0} seconds",

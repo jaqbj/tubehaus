@@ -764,7 +764,7 @@ export default {
  "키가 맞지 않아요": "Nieprawidłowy klucz",
  "잘못된 키를 너무 많이 넣었어요. 10분 뒤에 다시 해 주세요": "Za dużo błędnych kluczy. Spróbuj ponownie za 10 minut",
  "먼저 사이트에 로그인해 주세요": "Najpierw zaloguj się na stronie",
- "통계를 쓸 수 없는 서버예요 (HT_PUBLIC_MODE=1과 HT_ADMIN_TOKEN이 필요해요)": "Statystyki nie są dostępne na tym serwerze (wymagają HT_PUBLIC_MODE=1 i HT_ADMIN_TOKEN)",
+ "통계를 쓸 수 없는 서버예요 (HT_ADMIN_TOKEN이 없어요)": "Statystyki nie są dostępne na tym serwerze (brak HT_ADMIN_TOKEN)",
  "{0}시": "{0}:00",
  "{0} 기준": "stan na {0}",
  "켜면 {0}초마다 새로고침": "Gdy włączone, odświeża co {0} s",

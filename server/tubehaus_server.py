@@ -114,7 +114,8 @@ def env_int(key, default):
 
 
 MAX_CONN = env_int("HT_MAX_CONNECTIONS", 256)            # requests handled at the same time
-# the key for the usage page (/y/admin.html, public instances); empty = no such page
+# the key for the usage page (/y/admin.html); empty = no such page. Set, the server counts usage (numbers only)
+# on any instance, not only public ones
 ADMIN_TOKEN = env("HT_ADMIN_TOKEN", "")
 # The visitor's address comes from X-Forwarded-For only when the request came from this machine or a
 # private network (a reverse proxy), and it's read from the end, past the proxies' own private
@@ -7366,9 +7367,14 @@ stats_seen = {"hour": "", "visitors": set(), "watchers": set()}
 STATS_KEY = secrets.token_bytes(16)
 
 
+def stats_on():
+    """usage is counted on public instances and wherever the usage page has a key (HT_ADMIN_TOKEN)"""
+    return PUBLIC_MODE or bool(ADMIN_TOKEN)
+
+
 def stat(kind, ip=""):
     """Count one event: visitors and watchers once per person an hour; plays, signups and logins each time."""
-    if not PUBLIC_MODE:
+    if not stats_on():
         return
     hour = time.strftime("%Y-%m-%dT%H", time.gmtime())
     with stats_lk:
@@ -7385,7 +7391,7 @@ def stat(kind, ip=""):
 
 def stats_loop():
     """Keeps the counts on disk every five minutes, the last STATS_DAYS days of them."""
-    if not PUBLIC_MODE:
+    if not stats_on():
         return
     with stats_lk:
         for h, row in jload(STATS, {}).items():
@@ -7441,13 +7447,13 @@ viewers, rate, load_lk = {}, {}, threading.Lock()   # ip -> last seen / (tokens,
 
 def viewer_admit(ip):
     """False when the server already has MAX_VIEWERS people watching and this is someone new."""
-    if not MAX_VIEWERS:
+    if not (MAX_VIEWERS or stats_on()):          # no limit and no usage page: nobody needs the list
         return True
     now = time.time()
     with load_lk:
         for k in [k for k, t in viewers.items() if now - t > 180]:
             del viewers[k]
-        if ip not in viewers and len(viewers) >= MAX_VIEWERS:
+        if MAX_VIEWERS and ip not in viewers and len(viewers) >= MAX_VIEWERS:
             stat("turned_away")
             return False
         viewers[ip] = now
@@ -7906,7 +7912,7 @@ class H(BaseHTTPRequestHandler):
             return
         if p.endswith("/api/p/admin/stats"):
             # the key, not the account, opens it; after 10 wrong keys in 10 minutes nothing is checked
-            if not (PUBLIC_MODE and ADMIN_TOKEN):
+            if not ADMIN_TOKEN:
                 return self.send(404, {"error": "not found"})
             ip, now = self.client_ip(), time.time()
             with auth_lk:
