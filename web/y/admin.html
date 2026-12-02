@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>TubeHaus 통계</title>
+<title>TubeHaus</title>
 <link rel="icon" href="/y/icon.svg">
 <!-- The usage page of a public instance (HT_ADMIN_TOKEN). Only counts per hour: see stat() in the server. -->
 <style>
@@ -64,19 +64,20 @@
 <body>
 <main id="app"></main>
 <script type="module">
+import { $t, LOCALE, ready } from "/y/i18n.js";
 const app = document.getElementById("app");
 const KEY = "th.adminKey";
 const store = { get() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } },
                 set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const n = (x) => (x || 0).toLocaleString("ko-KR");
+const n = (x) => (x || 0).toLocaleString(LOCALE);
 // the server keeps hours in UTC ("2026-10-24T11"); everything here is shown in this browser's time
 const hourDate = (h) => new Date(h + ":00:00Z");
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function askKey(msg = "") {
-  app.innerHTML = `<form><h1>TubeHaus 통계</h1><p>관리자 키를 넣어 주세요. 이 브라우저에만 저장돼요.</p>
-    <input type="password" autocomplete="off" placeholder="관리자 키"><button>열기</button><div class="err">${esc(msg)}</div></form>`;
+  app.innerHTML = `<form><h1>${$t("TubeHaus 통계")}</h1><p>${$t("관리자 키를 넣어 주세요. 이 브라우저에만 저장돼요.")}</p>
+    <input type="password" autocomplete="off" placeholder="${esc($t("관리자 키"))}"><button>${$t("열기")}</button><div class="err">${esc(msg)}</div></form>`;
   const f = app.querySelector("form");
   f.onsubmit = (e) => { e.preventDefault(); store.set(f.querySelector("input").value.trim()); load(); };
   f.querySelector("input").focus();
@@ -87,11 +88,11 @@ async function load() {
   if (!key) return askKey();
   let r;
   try { r = await fetch("/api/p/admin/stats", { headers: { "X-Admin-Token": key }, cache: "no-store" }); }
-  catch { return askKey("서버에 연결하지 못했어요"); }
-  if (r.status === 403) { store.set(""); return askKey("키가 맞지 않아요"); }
-  if (r.status === 429) return askKey("잘못된 키를 너무 많이 넣었어요. 10분 뒤에 다시 해 주세요");
-  if (r.status === 401 || r.redirected || !(r.headers.get("content-type") || "").includes("json")) return askKey("먼저 사이트에 로그인해 주세요");
-  if (!r.ok) return askKey("통계를 쓸 수 없는 서버예요 (HT_ADMIN_TOKEN이 없어요)");
+  catch { return askKey($t("서버에 연결하지 못했어요")); }
+  if (r.status === 403) { store.set(""); return askKey($t("키가 맞지 않아요")); }
+  if (r.status === 429) return askKey($t("잘못된 키를 너무 많이 넣었어요. 10분 뒤에 다시 해 주세요"));
+  if (r.status === 401 || r.redirected || !(r.headers.get("content-type") || "").includes("json")) return askKey($t("먼저 사이트에 로그인해 주세요"));
+  if (!r.ok) return askKey($t("통계를 쓸 수 없는 서버예요 (HT_PUBLIC_MODE=1과 HT_ADMIN_TOKEN이 필요해요)"));
   render(await r.json());
 }
 
@@ -139,8 +140,8 @@ function render(d) {
   }
   const point = (field) => slots.map((s, i) => ({
     v: s.row[field] || 0,
-    when: s.t.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric" }),
-    tick: s.t.getHours() % 6 === 0 ? (s.t.getHours() === 0 ? `${s.t.getMonth() + 1}/${s.t.getDate()}` : `${s.t.getHours()}시`) : "",
+    when: s.t.toLocaleString(LOCALE, { month: "numeric", day: "numeric", hour: "numeric" }),
+    tick: s.t.getHours() % 6 === 0 ? (s.t.getHours() === 0 ? `${s.t.getMonth() + 1}/${s.t.getDate()}` : $t("{0}시", s.t.getHours())) : "",
     major: s.t.getHours() % 12 === 0,
   }));
   // per local day
@@ -155,28 +156,28 @@ function render(d) {
   const firstStat = Object.keys(hours).sort()[0];
 
   app.innerHTML = `
-    <header><img src="/y/icon.svg" alt=""><h1>TubeHaus 통계</h1>
-      <span class="upd">${now.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit", second: "2-digit" })} 기준</span>
-      <button class="live ${live ? "on" : ""}" id="live" title="켜면 ${LIVE_SEC}초마다 새로고침">${live ? `<i></i>실시간` : `<i></i>멈춤`}</button>
-      <button class="out" id="now">새로고침</button>
-      <button class="out" id="out">키 지우기</button></header>
+    <header><img src="/y/icon.svg" alt=""><h1>${$t("TubeHaus 통계")}</h1>
+      <span class="upd">${$t("{0} 기준", now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit", second: "2-digit" }))}</span>
+      <button class="live ${live ? "on" : ""}" id="live" title="${esc($t("켜면 {0}초마다 새로고침", LIVE_SEC))}"><i></i>${live ? $t("실시간 보기") : $t("멈춤")}</button>
+      <button class="out" id="now">${$t("새로고침")}</button>
+      <button class="out" id="out">${$t("키 지우기")}</button></header>
     <div class="tiles">
-      <div class="tile"><div class="k">지금 보는 중</div><div class="v">${n(d.watching)}${d.max_viewers ? `<small style="font-size:15px;color:var(--muted)"> / ${d.max_viewers}</small>` : ""}</div><div class="s">최근 3분, IP 기준</div></div>
-      <div class="tile"><div class="k">전체 가입자</div><div class="v">${n(d.accounts)}</div><div class="s">오늘 +${n(today.signups)}</div></div>
-      <div class="tile"><div class="k">오늘 방문자</div><div class="v">${n(today.visitors)}</div><div class="s">시간마다 센 사람의 합</div></div>
-      <div class="tile"><div class="k">오늘 재생</div><div class="v">${n(today.plays)}</div><div class="s">영상을 연 사람 ${n(today.watchers)}</div></div>
-      <div class="tile"><div class="k">오늘 못 들어온 사람</div><div class="v ${today.turned_away ? "warn" : ""}">${n(today.turned_away)}</div><div class="s">동시 시청 한도에 걸림</div></div>
+      <div class="tile"><div class="k">${$t("지금 보는 중")}</div><div class="v">${n(d.watching)}${d.max_viewers ? `<small style="font-size:15px;color:var(--muted)"> / ${d.max_viewers}</small>` : ""}</div><div class="s">${$t("최근 3분, IP 기준")}</div></div>
+      <div class="tile"><div class="k">${$t("전체 가입자")}</div><div class="v">${n(d.accounts)}</div><div class="s">${$t("오늘 +{0}", n(today.signups))}</div></div>
+      <div class="tile"><div class="k">${$t("오늘 방문자")}</div><div class="v">${n(today.visitors)}</div><div class="s">${$t("시간마다 센 사람의 합")}</div></div>
+      <div class="tile"><div class="k">${$t("오늘 재생")}</div><div class="v">${n(today.plays)}</div><div class="s">${$t("영상을 연 사람 {0}", n(today.watchers))}</div></div>
+      <div class="tile"><div class="k">${$t("오늘 못 들어온 사람")}</div><div class="v ${today.turned_away ? "warn" : ""}">${n(today.turned_away)}</div><div class="s">${$t("동시 시청 한도에 걸림")}</div></div>
     </div>
-    <div class="card"><h2>시간대별 방문자</h2><p class="sub">최근 48시간 · 한 시간에 한 사람은 한 번만</p><div class="chart" id="c1"></div></div>
-    <div class="card"><h2>시간대별 재생</h2><p class="sub">최근 48시간 · 재생이 실제로 시작된 영상 수</p><div class="chart" id="c2"></div></div>
-    <div class="card"><h2>날짜별 가입자</h2><p class="sub">계정이 만들어진 날 (UTC)</p><div class="chart" id="c3"></div></div>
-    <div class="card"><h2>날짜별 합계</h2><p class="sub">${firstStat ? `${hourDate(firstStat).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric" })}부터 기록` : "아직 기록이 없어요"} · 숫자만 저장, 누가 무엇을 봤는지는 남기지 않아요</p>
-      <div class="scroll"><table><thead><tr><th>날짜</th><th>방문자</th><th>영상 연 사람</th><th>재생</th><th>가입</th><th>로그인</th><th>못 들어옴</th></tr></thead><tbody>
-      ${Object.entries(days).sort().reverse().map(([k, o]) => `<tr><td>${esc(k)}</td><td>${n(o.visitors)}</td><td>${n(o.watchers)}</td><td>${n(o.plays)}</td><td>${n(o.signups)}</td><td>${n(o.logins)}</td><td>${n(o.turned_away)}</td></tr>`).join("") || `<tr><td colspan="7" style="text-align:left;color:var(--muted)">아직 기록이 없어요</td></tr>`}
+    <div class="card"><h2>${$t("시간대별 방문자")}</h2><p class="sub">${$t("최근 48시간 · 한 시간에 한 사람은 한 번만")}</p><div class="chart" id="c1"></div></div>
+    <div class="card"><h2>${$t("시간대별 재생")}</h2><p class="sub">${$t("최근 48시간 · 재생이 실제로 시작된 영상 수")}</p><div class="chart" id="c2"></div></div>
+    <div class="card"><h2>${$t("날짜별 가입자")}</h2><p class="sub">${$t("계정이 만들어진 날 (UTC)")}</p><div class="chart" id="c3"></div></div>
+    <div class="card"><h2>${$t("날짜별 합계")}</h2><p class="sub">${firstStat ? $t("{0}부터 기록", hourDate(firstStat).toLocaleString(LOCALE, { month: "numeric", day: "numeric", hour: "numeric" })) : $t("아직 기록이 없어요")} · ${$t("숫자만 저장, 누가 무엇을 봤는지는 남기지 않아요")}</p>
+      <div class="scroll"><table><thead><tr><th>${$t("날짜")}</th><th>${$t("방문자")}</th><th>${$t("영상 연 사람")}</th><th>${$t("재생 수")}</th><th>${$t("가입")}</th><th>${$t("로그인 수")}</th><th>${$t("못 들어옴")}</th></tr></thead><tbody>
+      ${Object.entries(days).sort().reverse().map(([k, o]) => `<tr><td>${esc(k)}</td><td>${n(o.visitors)}</td><td>${n(o.watchers)}</td><td>${n(o.plays)}</td><td>${n(o.signups)}</td><td>${n(o.logins)}</td><td>${n(o.turned_away)}</td></tr>`).join("") || `<tr><td colspan="7" style="text-align:left;color:var(--muted)">${$t("아직 기록이 없어요")}</td></tr>`}
       </tbody></table></div></div>`;
-  bars(document.getElementById("c1"), point("visitors"), "방문자");
-  bars(document.getElementById("c2"), point("plays"), "재생");
-  bars(document.getElementById("c3"), signDays.map(([day, v], i) => ({ v, when: day, tick: signDays.length <= 14 || i % 7 === 0 ? day.slice(5).replace("-", "/") : "" })), "가입");
+  bars(document.getElementById("c1"), point("visitors"), $t("방문자"));
+  bars(document.getElementById("c2"), point("plays"), $t("재생 수"));
+  bars(document.getElementById("c3"), signDays.map(([day, v], i) => ({ v, when: day, tick: signDays.length <= 14 || i % 7 === 0 ? day.slice(5).replace("-", "/") : "" })), $t("가입"));
   document.getElementById("out").onclick = () => { store.set(""); askKey(); };
   document.getElementById("now").onclick = () => load();
   document.getElementById("live").onclick = () => { live = !live; try { localStorage.setItem("th.adminLive", live ? "1" : "0"); } catch {} load(); };
@@ -191,8 +192,11 @@ async function tick() {
   busy = true;
   try { await load(); } finally { busy = false; }
 }
-load();
-setInterval(tick, LIVE_SEC * 1000);
+ready.then(() => {
+  document.title = $t("TubeHaus 통계");
+  load();
+  setInterval(tick, LIVE_SEC * 1000);
+});
 let resizeT;
 addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!app.querySelector("form")) load(); }, 250); });
 document.addEventListener("visibilitychange", tick);
